@@ -1,0 +1,8 @@
+# Sub-repositories (managed as git submodules)
+# Not ignored — git tracks them as submodule entries.
+
+# Build output
+/build/
+
+# Generated CA bundle for container
+/.ca-bundle.crt

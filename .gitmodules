@@ -1,0 +1,16 @@
+[submodule "ZMK-XIAOv4-Std"]
+	path = ZMK-XIAOv4-Std
+	url = git@github.com:japalvia/ZMK-XIAOv4-Std.git
+	branch = NS-3x5+3-TB
+[submodule "miryoku_zmk"]
+	path = miryoku_zmk
+	url = git@github.com:japalvia/miryoku_zmk.git
+	branch = skree
+[submodule "zmk-pmw3610-driver"]
+	path = zmk-pmw3610-driver
+	url = git@github.com:japalvia/zmk-pmw3610-driver.git
+	branch = main
+[submodule "zmk"]
+	path = zmk
+	url = https://github.com/zmkfirmware/zmk.git
+	branch = v0.3-branch
