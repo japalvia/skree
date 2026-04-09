@@ -14,3 +14,7 @@
 	path = zmk
 	url = https://github.com/zmkfirmware/zmk.git
 	branch = v0.3-branch
+[submodule "zmk-config-xiao-flex-v2dot2"]
+	path = zmk-config-xiao-flex-v2dot2
+	url = git@github.com:japalvia/zmk-config-xiao-flex-v2dot2.git
+	branch = 3x6+5-TB-japalvia

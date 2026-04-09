@@ -1,47 +1,72 @@
 # Skree Custom Keyboard Firmware
 #
 # Usage:
-#   make              Build both halves
-#   make right        Build right half (central, trackball)
-#   make left         Build left half (peripheral)
-#   make pristine     Force clean rebuild of both halves
-#   make init         Initialize west workspace (automatic on first build)
-#   make clean        Remove build artifacts
-#   make distclean    Remove build artifacts and west workspace
-#   make flash-left   Copy left firmware to mounted controller
-#   make ca-bundle CERT=… Create CA bundle for transparent HTTPS proxy (run once)
+#   make                        Build all keyboards (both halves each)
+#   make skreecustom            Build both halves of Skree Custom (ZMK-XIAOv4-Std)
+#   make skreecustom-right      Build right half of Skree Custom (central, trackball)
+#   make skreecustom-left       Build left half of Skree Custom
+#   make skreecustom-pristine   Force clean rebuild of Skree Custom
+#   make xiao-flex-v2           Build both halves of Xiao Flex v2
+#   make xiao-flex-v2-right     Build right half of Xiao Flex v2 (central, trackball)
+#   make xiao-flex-v2-left      Build left half of Xiao Flex v2
+#   make xiao-flex-v2-pristine  Force clean rebuild of Xiao Flex v2
+#   make init                   Initialize west workspace (automatic on first build)
+#   make clean                  Remove build artifacts
+#   make distclean              Remove build artifacts and west workspace
+#   make flash-left             Copy left firmware to mounted controller
+#   make flash-right            Copy right firmware to mounted controller
+#   make ca-bundle CERT=…       Create CA bundle for transparent HTTPS proxy (run once)
 
 # ── Container ─────────────────────────────────────────────
 CONTAINER_IMAGE := docker.io/zmkfirmware/zmk-dev-arm:3.5
 WORKSPACE       := /workspace
 
-# ── Board & Shield ────────────────────────────────────────
-BOARD        := seeeduino_xiao_ble
-SHIELD_LEFT  := skreecustom_left
-SHIELD_RIGHT := skreecustom_right
+# ── Board ─────────────────────────────────────────────────
+BOARD := seeeduino_xiao_ble
+
+# ── Skreecustom (ZMK-XIAOv4-Std + miryoku) ───────────────
+SC_SHIELD_LEFT  := skreecustom_left
+SC_SHIELD_RIGHT := skreecustom_right
+SC_ZMK_CONFIG   := $(WORKSPACE)/miryoku_zmk/config
+SC_BUILD_DIR    := $(WORKSPACE)/build/skreecustom
+
+# ── Xiao Flex v2 (zmk-config-xiao-flex-v2dot2 + miryoku) ─
+V2_SHIELD_LEFT  := xiao_flex_v2_left
+V2_SHIELD_RIGHT := xiao_flex_v2_right
+V2_ZMK_CONFIG   := $(WORKSPACE)/miryoku_zmk/config
+V2_BUILD_DIR    := $(WORKSPACE)/build/xiao-flex-v2
+
+# ── Shared modules ────────────────────────────────────────
+ZMK_EXTRA_MODULES := $(WORKSPACE)/zmk-pmw3610-driver
 
 # ── Paths (inside container) ──────────────────────────────
-ZMK_DIR           := $(WORKSPACE)/zmk
-ZMK_APP           := $(ZMK_DIR)/app
-ZMK_CONFIG        := $(WORKSPACE)/miryoku_zmk/config
-ZMK_EXTRA_MODULES := $(WORKSPACE)/zmk-pmw3610-driver
-BUILD_DIR         := $(WORKSPACE)/build
+ZMK_DIR := $(WORKSPACE)/zmk
+ZMK_APP := $(ZMK_DIR)/app
 
-# ── Shield symlink ────────────────────────────────────────
-# Makes the skreecustom shield discoverable when ZMK_CONFIG
-# points to miryoku_zmk/config. Relative path works on host
+# ── Shield symlinks ───────────────────────────────────────
+# Makes out-of-tree shields discoverable when ZMK_CONFIG
+# points to miryoku_zmk/config. Relative paths work on host
 # and inside the container regardless of mount point.
-SHIELD_LINK     := miryoku_zmk/config/boards/shields/xiao_flex_v4
-SHIELD_LINK_REL := ../../../../ZMK-XIAOv4-Std/config/boards/shields/skreecustom
+SC_SHIELD_LINK     := miryoku_zmk/config/boards/shields/xiao_flex_v4
+SC_SHIELD_LINK_REL := ../../../../ZMK-XIAOv4-Std/config/boards/shields/skreecustom
+
+V2_SHIELD_LINK     := miryoku_zmk/config/boards/shields/xiao_flex_v2
+V2_SHIELD_LINK_REL := ../../../../zmk-config-xiao-flex-v2dot2/config/boards/shields/xiao_flex_v2
 
 # ── Keymap symlink ────────────────────────────────────────
-# ZMK resolves keymap by shield name. The miryoku keymap is
-# named xiao_flex_v4.keymap but the shield is skreecustom.
+# ZMK resolves keymaps by shield name. The miryoku keymap for
+# skreecustom is named xiao_flex_v4.keymap; xiao_flex_v2 already
+# matches its shield name so no symlink is needed for v2.
 KEYMAP_LINK   := miryoku_zmk/config/skreecustom.keymap
 KEYMAP_TARGET := xiao_flex_v4.keymap
 
 # ── Flash target ──────────────────────────────────────────
-FLASH_MOUNT := /run/media/$(USER)/XIAO-BOOT
+# Usage: make flash-right KB=skreecustom  (or KB=xiao-flex-v2)
+# Defaults to skreecustom.
+KB            ?= skreecustom
+FLASH_MOUNT   := /run/media/$(USER)/XIAO-SENSE
+FLASH_SRC_LEFT  := build/$(KB)/left/zephyr/zmk.uf2
+FLASH_SRC_RIGHT := build/$(KB)/right/zephyr/zmk.uf2
 
 # ── CA bundle (optional, for transparent HTTPS proxies) ───
 # Run "make ca-bundle CERT=/path/to/proxy-cert.pem" once to
@@ -59,20 +84,28 @@ RUN     = $(PODMAN) -w $(ZMK_DIR) $(CONTAINER_IMAGE)
 RUN_APP = $(PODMAN) -w $(ZMK_APP) $(CONTAINER_IMAGE)
 
 # ── Targets ───────────────────────────────────────────────
-.PHONY: all left right pristine clean distclean init \
-        flash-left flash-right shell
+.PHONY: all \
+        skreecustom skreecustom-left skreecustom-right skreecustom-pristine \
+        xiao-flex-v2 xiao-flex-v2-left xiao-flex-v2-right xiao-flex-v2-pristine \
+        init clean distclean flash-left flash-right shell ca-bundle
 
-all: left right
+all: skreecustom xiao-flex-v2
 	@echo ""
 	@echo "Build complete. Firmware:"
-	@echo "  build/left/zephyr/zmk.uf2"
-	@echo "  build/right/zephyr/zmk.uf2"
+	@echo "  build/skreecustom/left/zephyr/zmk.uf2"
+	@echo "  build/skreecustom/right/zephyr/zmk.uf2"
+	@echo "  build/xiao-flex-v2/left/zephyr/zmk.uf2"
+	@echo "  build/xiao-flex-v2/right/zephyr/zmk.uf2"
 
 # ── Setup ─────────────────────────────────────────────────
 
-$(SHIELD_LINK):
+$(SC_SHIELD_LINK):
 	mkdir -p $(dir $@)
-	ln -s $(SHIELD_LINK_REL) $@
+	ln -s $(SC_SHIELD_LINK_REL) $@
+
+$(V2_SHIELD_LINK):
+	mkdir -p $(dir $@)
+	ln -s $(V2_SHIELD_LINK_REL) $@
 
 $(KEYMAP_LINK):
 	ln -s $(KEYMAP_TARGET) $@
@@ -85,38 +118,66 @@ zmk/.west/.update_stamp: zmk/.west/config
 	$(RUN) west update
 	@touch $@
 
-init: zmk/.west/.update_stamp $(SHIELD_LINK) $(KEYMAP_LINK)
+init: zmk/.west/.update_stamp $(SC_SHIELD_LINK) $(V2_SHIELD_LINK) $(KEYMAP_LINK)
 
-# ── Build ─────────────────────────────────────────────────
+# ── Skreecustom builds ────────────────────────────────────
 
-right: zmk/.west/.update_stamp $(SHIELD_LINK) $(KEYMAP_LINK)
-	$(RUN_APP) west build -d $(BUILD_DIR)/right -b $(BOARD) \
-		-- -DSHIELD=$(SHIELD_RIGHT) \
-		   -DZMK_CONFIG=$(ZMK_CONFIG) \
+skreecustom: skreecustom-left skreecustom-right
+
+skreecustom-right: zmk/.west/.update_stamp $(SC_SHIELD_LINK) $(KEYMAP_LINK)
+	$(RUN_APP) west build -d $(SC_BUILD_DIR)/right -b $(BOARD) \
+		-- -DSHIELD=$(SC_SHIELD_RIGHT) \
+		   -DZMK_CONFIG=$(SC_ZMK_CONFIG) \
 		   -DZMK_EXTRA_MODULES=$(ZMK_EXTRA_MODULES) \
 		   -DCONFIG_ZMK_POINTING=y
 
-left: zmk/.west/.update_stamp $(SHIELD_LINK) $(KEYMAP_LINK)
-	$(RUN_APP) west build -d $(BUILD_DIR)/left -b $(BOARD) \
-		-- -DSHIELD=$(SHIELD_LEFT) \
-		   -DZMK_CONFIG=$(ZMK_CONFIG)
+skreecustom-left: zmk/.west/.update_stamp $(SC_SHIELD_LINK) $(KEYMAP_LINK)
+	$(RUN_APP) west build -d $(SC_BUILD_DIR)/left -b $(BOARD) \
+		-- -DSHIELD=$(SC_SHIELD_LEFT) \
+		   -DZMK_CONFIG=$(SC_ZMK_CONFIG)
 
-pristine: zmk/.west/.update_stamp $(SHIELD_LINK) $(KEYMAP_LINK)
-	$(RUN_APP) west build -p -d $(BUILD_DIR)/right -b $(BOARD) \
-		-- -DSHIELD=$(SHIELD_RIGHT) \
-		   -DZMK_CONFIG=$(ZMK_CONFIG) \
+skreecustom-pristine: zmk/.west/.update_stamp $(SC_SHIELD_LINK) $(KEYMAP_LINK)
+	$(RUN_APP) west build -p -d $(SC_BUILD_DIR)/right -b $(BOARD) \
+		-- -DSHIELD=$(SC_SHIELD_RIGHT) \
+		   -DZMK_CONFIG=$(SC_ZMK_CONFIG) \
 		   -DZMK_EXTRA_MODULES=$(ZMK_EXTRA_MODULES) \
 		   -DCONFIG_ZMK_POINTING=y
-	$(RUN_APP) west build -p -d $(BUILD_DIR)/left -b $(BOARD) \
-		-- -DSHIELD=$(SHIELD_LEFT) \
-		   -DZMK_CONFIG=$(ZMK_CONFIG)
+	$(RUN_APP) west build -p -d $(SC_BUILD_DIR)/left -b $(BOARD) \
+		-- -DSHIELD=$(SC_SHIELD_LEFT) \
+		   -DZMK_CONFIG=$(SC_ZMK_CONFIG)
+
+# ── Xiao Flex v2 builds ───────────────────────────────────
+
+xiao-flex-v2: xiao-flex-v2-left xiao-flex-v2-right
+
+xiao-flex-v2-right: zmk/.west/.update_stamp $(V2_SHIELD_LINK)
+	$(RUN_APP) west build -d $(V2_BUILD_DIR)/right -b $(BOARD) \
+		-- -DSHIELD=$(V2_SHIELD_RIGHT) \
+		   -DZMK_CONFIG=$(V2_ZMK_CONFIG) \
+		   -DZMK_EXTRA_MODULES=$(ZMK_EXTRA_MODULES) \
+		   -DCONFIG_ZMK_POINTING=y
+
+xiao-flex-v2-left: zmk/.west/.update_stamp $(V2_SHIELD_LINK)
+	$(RUN_APP) west build -d $(V2_BUILD_DIR)/left -b $(BOARD) \
+		-- -DSHIELD=$(V2_SHIELD_LEFT) \
+		   -DZMK_CONFIG=$(V2_ZMK_CONFIG)
+
+xiao-flex-v2-pristine: zmk/.west/.update_stamp $(V2_SHIELD_LINK)
+	$(RUN_APP) west build -p -d $(V2_BUILD_DIR)/right -b $(BOARD) \
+		-- -DSHIELD=$(V2_SHIELD_RIGHT) \
+		   -DZMK_CONFIG=$(V2_ZMK_CONFIG) \
+		   -DZMK_EXTRA_MODULES=$(ZMK_EXTRA_MODULES) \
+		   -DCONFIG_ZMK_POINTING=y
+	$(RUN_APP) west build -p -d $(V2_BUILD_DIR)/left -b $(BOARD) \
+		-- -DSHIELD=$(V2_SHIELD_LEFT) \
+		   -DZMK_CONFIG=$(V2_ZMK_CONFIG)
 
 # ── Flash ─────────────────────────────────────────────────
 
-flash-left: build/left/zephyr/zmk.uf2
+flash-left: $(FLASH_SRC_LEFT)
 	cp $< $(FLASH_MOUNT)/
 
-flash-right: build/right/zephyr/zmk.uf2
+flash-right: $(FLASH_SRC_RIGHT)
 	cp $< $(FLASH_MOUNT)/
 
 # ── Utility ───────────────────────────────────────────────
